@@ -1,0 +1,63 @@
+version: '3.8'
+
+services:
+  homeassistant:
+    container_name: homeassistant
+    image: ghcr.io/home-assistant/home-assistant:stable
+    volumes:
+      - ./homeassistant/config:/config
+      - /etc/localtime:/etc/localtime:ro
+      # Descomentar para usar dispositivos USB (Zigbee/Z-Wave) - CRUCIAL PARA PROD FINAL
+      # - /dev/ttyUSB0:/dev/ttyUSB0
+    environment:
+      - TZ=America/Argentina/Buenos_Aires
+    # OPCION 1: network_mode host (RECOMENDADO para descubrimiento de dispositivos) - REVISAR ALTERNATIVAS
+    # Con esto HA puede descubrir dispositivos en la red local automáticamente
+    network_mode: host
+    restart: unless-stopped
+    privileged: true  # Necesario para acceso a hardware/USB
+    
+  # Mosquitto MQTT (para dispositivos MQTT como Zigbee2MQTT, Tasmota, ESPHome)
+  mosquitto:
+    container_name: mosquitto
+    image: eclipse-mosquitto:latest
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+    # Replicar network mode del HA (network_mode: host por ahora)
+    network_mode: host
+    restart: unless-stopped
+
+  # MariaDB (opcional pero recomendado para mejor performance que SQLite)
+  mariadb:
+    container_name: homeassistant-db
+    image: mariadb:latest
+    environment:
+      - MYSQL_ROOT_PASSWORD=ha_root_password_cambiar
+      - MYSQL_DATABASE=homeassistant
+      - MYSQL_USER=homeassistant
+      - MYSQL_PASSWORD=ha_password_cambiar
+    volumes:
+      - ./mariadb:/var/lib/mysql
+    restart: unless-stopped
+    # MariaDB NO necesita network_mode host
+    networks:
+      - homeassistant
+    # Optimizaciones para Home Assistant
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --innodb_buffer_pool_size=256M
+      --max_connections=100
+
+# Redes
+networks:
+  homeassistant:
+    driver: bridge
+  # Si usas Traefik, asegúrate de tener esta red creada
+  # traefik:
+  #   external: true
+
+# IMPORTANTE: CREAR LOS DIRECTORIOS ANTES DE LEVANTAR SERVICIOS:
+# mkdir -p homeassistant/config mosquitto/{config,data,log} mariadb
